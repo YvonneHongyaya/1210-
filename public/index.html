@@ -1,0 +1,180 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>匿名茶水間：All You Can Ask</title>
+<script src="https://cdn.tailwindcss.com/3.4.17"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/react/18.3.1/umd/react.production.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/react-dom/18.3.1/umd/react-dom.production.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/babel-standalone/7.23.5/babel.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/qrcode-generator/1.4.4/qrcode.min.js"></script>
+<style>
+body{background:#fff7ec;font-family:"Noto Sans TC","PingFang TC","Microsoft JhengHei",sans-serif;color:#4a3426;padding-bottom:env(safe-area-inset-bottom,0px)}
+@keyframes pop{from{opacity:0;transform:translateY(14px) scale(.92)}to{opacity:1;transform:none}}
+@keyframes bob{0%,100%{transform:translateY(0)}50%{transform:translateY(-8px)}}
+.pop{animation:pop .5s ease both}.bob{animation:bob 3.5s ease-in-out infinite}
+</style>
+</head>
+<body>
+<div id="root"><p style="text-align:center;padding:4rem 1rem;color:#92400e">☕ 載入茶水間中…</p></div>
+<script type="text/babel">
+const {useState,useEffect,useRef,useMemo,useCallback}=React;
+const TAGS=["#跨單位敲門磚","#業務與數位實戰","#職場心法與吐槽","#茶水間許願池"];
+const TC={"#跨單位敲門磚":"bg-amber-100 text-amber-800","#業務與數位實戰":"bg-sky-100 text-sky-800","#職場心法與吐槽":"bg-rose-100 text-rose-800","#茶水間許願池":"bg-emerald-100 text-emerald-800"};
+
+/* 匿名識別碼：只存在本機瀏覽器，用來防止同一人對同一題重複 +1 */
+function getCid(){
+ try{
+  let c=localStorage.getItem("pantry_cid");
+  if(!c){c=(window.crypto&&crypto.randomUUID)?crypto.randomUUID():("t"+Math.random().toString(36).slice(2)+Date.now().toString(36));localStorage.setItem("pantry_cid",c)}
+  return c;
+ }catch(e){return "t"+Math.random().toString(36).slice(2)+Date.now().toString(36)}
+}
+function getHostKey(){const m=location.pathname.match(/^\/host=(.+)$/);if(!m)return "";try{return decodeURIComponent(m[1])}catch(e){return m[1]}}
+
+function useRoom(){
+ const [s,setS]=useState({conn:"connecting",qs:[],mine:[],online:0,phase:"idle",result:null,revealed:0,isHost:false});
+ const [toast,setToast]=useState(null),[askOk,setAskOk]=useState(0);
+ const ws=useRef(null),tt=useRef(null);
+ const say=useCallback((msg,kind)=>{setToast({msg,kind});clearTimeout(tt.current);tt.current=setTimeout(()=>setToast(null),2800)},[]);
+ const send=useCallback(o=>{const w=ws.current;if(w&&w.readyState===1){w.send(JSON.stringify(o));return true}say("尚未連線，請稍候再試","err");return false},[say]);
+ useEffect(()=>{
+  let stop=false,retry=0,timer;
+  const cid=getCid(),key=getHostKey();
+  const open=()=>{
+   const w=new WebSocket((location.protocol==="https:"?"wss://":"ws://")+location.host+"/ws");
+   ws.current=w;
+   w.onopen=()=>{retry=0;w.send(JSON.stringify({t:"hello",cid,key}))};
+   w.onmessage=e=>{
+    let m;try{m=JSON.parse(e.data)}catch(x){return}
+    if(m.t==="state")setS(p=>({...p,...m.s,conn:"live"}));
+    else if(m.t==="err")say(m.msg,"err");
+    else if(m.t==="ok"){say(m.msg,"ok");if(m.what==="ask")setAskOk(n=>n+1)}
+   };
+   w.onclose=()=>{if(stop)return;setS(p=>({...p,conn:"down"}));timer=setTimeout(open,Math.min(1000*Math.pow(2,retry++),8000))};
+  };
+  open();
+  return()=>{stop=true;clearTimeout(timer);if(ws.current)ws.current.close()};
+ },[]);
+ return [s,send,toast,askOk];
+}
+
+function Wall({s,send,askOk}){
+ const {qs,isHost}=s;
+ const mine=useMemo(()=>new Set(s.mine),[s.mine]);
+ const [tag,setTag]=useState(TAGS[0]),[txt,setTxt]=useState(""),[sort,setSort]=useState("hot");
+ useEffect(()=>{if(askOk>0)setTxt("")},[askOk]);
+ const submit=()=>{const t=txt.trim();if(t)send({t:"ask",tag,text:t})};
+ const list=useMemo(()=>[...qs].sort((a,b)=>sort==="hot"?(b.votes-a.votes)||(b.ts-a.ts):(b.ts-a.ts)),[qs,sort]);
+ return(<div className="grid lg:grid-cols-5 gap-6">
+  <div className="lg:col-span-2 bg-white rounded-3xl shadow p-5 border border-amber-100 h-fit">
+   <div className="text-sm bg-amber-50 text-amber-800 rounded-xl px-3 py-2 mb-4">🔒 全程匿名、放心發問，問題牆不會顯示任何個人資訊</div>
+   <div className="flex flex-wrap gap-2 mb-3">{TAGS.map(t=><button key={t} onClick={()=>setTag(t)} className={"px-3 py-1 rounded-full text-sm border "+(tag===t?"bg-amber-600 text-white border-amber-600":"bg-white border-amber-200")}>{t}</button>)}</div>
+   <textarea value={txt} maxLength={100} onChange={e=>setTxt(e.target.value)} placeholder="想問什麼都可以，丟進來吧～" className="w-full h-28 rounded-2xl border border-amber-200 p-3 focus:outline-none focus:ring-2 focus:ring-amber-400 bg-amber-50/40"/>
+   <div className="flex items-center justify-between mt-2"><span className="text-xs text-stone-400">{Array.from(txt).length}/100</span>
+   <button onClick={submit} disabled={!txt.trim()||s.conn!=="live"} className="bg-amber-600 hover:bg-amber-700 disabled:opacity-40 text-white rounded-full px-5 py-2 font-bold">☕ 丟進茶水間</button></div>
+  </div>
+  <div className="lg:col-span-3">
+   <div className="flex items-center justify-between mb-3 gap-2 flex-wrap"><h2 className="text-xl font-bold">💬 即時問題牆（{qs.length}）</h2>
+    <div className="flex items-center gap-2">
+     {isHost&&<button onClick={()=>{if(confirm("確定要清空所有問題嗎？此動作無法復原。"))send({t:"wipe"})}} className="text-xs border border-red-300 text-red-600 rounded-full px-3 py-1.5 bg-white">🧹 清空全部</button>}
+     <div className="flex bg-white rounded-full border border-amber-200 overflow-hidden text-sm">{[["hot","🔥 最熱門"],["new","🆕 最新"]].map(([k,l])=><button key={k} onClick={()=>setSort(k)} className={"px-4 py-1.5 "+(sort===k?"bg-amber-600 text-white":"")}>{l}</button>)}</div></div></div>
+   <div className="space-y-3">
+    {list.length===0&&s.conn==="live"&&<p className="text-center text-stone-500 py-8">還沒有人提問，來當第一個吧！</p>}
+    {list.map(q=><div key={q.id} className="pop bg-white rounded-2xl p-4 shadow-sm border border-amber-100 flex gap-3 items-center">
+     <div className="flex-1 min-w-0"><div className="flex items-center gap-2"><span className={"text-xs px-2 py-0.5 rounded-full "+(TC[q.tag]||"")}>{q.tag}</span>
+      {isHost&&<button onClick={()=>send({t:"del",id:q.id})} className="text-xs text-stone-400 hover:text-red-600">🗑 刪除</button>}</div>
+      <p className="mt-2 leading-relaxed break-words">{q.text}</p></div>
+     <button onClick={()=>send({t:"vote",id:q.id})} disabled={mine.has(q.id)} className={"shrink-0 w-20 rounded-2xl py-2 text-center border transition "+(mine.has(q.id)?"bg-amber-100 border-amber-300 text-amber-700":"bg-amber-50 border-amber-200 hover:bg-amber-200")}>
+      <div className="text-2xl font-bold">{q.votes}</div><div className="text-xs">{mine.has(q.id)?"已同問":"＋1 同問"}</div></button>
+    </div>)}
+   </div>
+  </div></div>);
+}
+
+function AI({s,send}){
+ const {phase,result,revealed,isHost}=s;
+ const nTop=result?result.top.length:0,total=result?nTop+(result.egg?1:0):0;
+ const endRef=useRef(null);
+ useEffect(()=>{if(revealed>0&&endRef.current)endRef.current.scrollIntoView({behavior:"smooth",block:"center"})},[revealed]);
+ return(<div>
+  <div className="text-center mb-6">
+   {isHost?<>
+    <button onClick={()=>send({t:"summarize"})} disabled={phase==="busy"} className="bg-amber-600 hover:bg-amber-700 disabled:opacity-60 text-white text-lg font-bold rounded-full px-8 py-3 shadow">✨ {result?"重新統整":"一鍵 AI 統整五大問題"}</button>
+    {phase==="ready"&&<div className="mt-4 flex justify-center gap-3 flex-wrap">
+     <button onClick={()=>send({t:"reveal",n:revealed+1})} disabled={revealed>=total} className="bg-rose-500 disabled:opacity-40 text-white rounded-full px-5 py-2 font-bold">🎬 逐題揭曉（{revealed}/{total}）</button>
+     <button onClick={()=>send({t:"reveal",n:total})} className="bg-white border border-amber-300 rounded-full px-5 py-2">全部揭曉</button>
+     <button onClick={()=>send({t:"reveal",n:0})} className="bg-white border border-amber-300 rounded-full px-5 py-2">重新蓋牌</button>
+     <button onClick={()=>send({t:"reset"})} className="bg-white border border-stone-300 text-stone-500 rounded-full px-5 py-2">清除結果</button></div>}
+    <p className="text-xs text-stone-400 mt-3">主持人操作，全場手機與大螢幕會同步翻牌</p></>
+   :<p className="text-amber-800 font-bold">{phase==="idle"?"等待主持人統整五大問題…":phase==="ready"?"主持人正在逐題揭曉 🎬":""}</p>}
+  </div>
+  {phase==="busy"&&<div className="text-center py-16"><div className="text-6xl bob">🫖</div><p className="mt-4 text-lg text-amber-800 animate-pulse">AI 正在打包相似問題中...</p></div>}
+  {phase==="idle"&&<p className="text-center text-stone-500 py-10">AI 會把相似的問題打包成 Top 5 ☕</p>}
+  {phase==="ready"&&total===0&&<p className="text-center text-stone-500 py-10">目前沒有足夠的提問可以統整</p>}
+  {phase==="ready"&&total>0&&<div className="max-w-3xl mx-auto space-y-4">
+   {result.top.map((c,i)=>({c,rank:i+1})).reverse().map(({c,rank},k)=>k<revealed&&<div key={rank} className="pop bg-white rounded-3xl p-5 border-2 border-amber-200 shadow">
+    <div className="flex items-start gap-4"><div className={"text-4xl font-black w-14 text-center "+(rank===1?"text-amber-500":"text-amber-700/70")}>{rank===1?"🏆":"#"+rank}</div>
+     <div className="flex-1 min-w-0"><h3 className="text-xl font-bold">{c.title}</h3>
+      <p className="text-sm text-amber-700 mt-1">🔥 綜合熱度 {c.heat}　（{c.count} 則提問 × 3 ＋ {c.votes} 票同問）</p>
+      <div className="mt-3 space-y-2">{c.quotes.map(q=><div key={q.id} className="bg-amber-50 rounded-xl px-3 py-2 text-sm break-words">「{q.text}」<span className="text-stone-400 ml-1">👍{q.votes}</span></div>)}</div></div></div></div>)}
+   {result.egg&&revealed>=total&&<div className="pop bg-gradient-to-br from-rose-50 to-amber-50 rounded-3xl p-5 border-2 border-rose-200 shadow text-center">
+    <div className="text-3xl">💝</div><h3 className="font-bold text-rose-700 mt-1">茶水間最暖心彩蛋題</h3><p className="text-lg mt-2 break-words">「{result.egg.text}」</p><p className="text-sm text-stone-500 mt-1">👍 {result.egg.votes} 人同問</p></div>}
+   {revealed===0&&<p className="text-center text-stone-500">已打包完成！從第 {nTop} 名開始倒數 🥁</p>}
+   <div ref={endRef}/>
+  </div>}
+ </div>);
+}
+
+function QR({text}){
+ const ref=useRef(null);
+ useEffect(()=>{
+  if(!window.qrcode||!ref.current)return;
+  try{const q=qrcode(0,"M");q.addData(text);q.make();ref.current.innerHTML=q.createSvgTag({cellSize:4,margin:0,scalable:true})}catch(e){}
+ },[text]);
+ return <div ref={ref} className="w-40 h-40 bg-white p-2 rounded-2xl border border-amber-200"/>;
+}
+
+function Board({s}){
+ const qs=s.qs,[pick,setPick]=useState([]),ref=useRef(qs);
+ ref.current=qs;
+ const has=qs.length>0;
+ useEffect(()=>{
+  const f=()=>setPick([...ref.current].sort(()=>Math.random()-.5).slice(0,6).map(q=>q.id));
+  f();const t=setInterval(f,3500);return()=>clearInterval(t);
+ },[has]);
+ const votes=qs.reduce((a,q)=>a+q.votes,0);
+ const bub=pick.map(id=>qs.find(q=>q.id===id)).filter(Boolean);
+ const joinUrl=location.origin+"/";
+ return(<div className="text-center">
+  <div className="flex justify-center gap-6 flex-wrap mb-8 items-stretch">
+   {[["💬","累積提問",qs.length],["🙋","總＋1次數",votes],["📱","目前在線",s.online]].map(([e,l,v])=><div key={l} className="bg-white rounded-3xl px-8 py-6 shadow border border-amber-100"><div className="text-3xl">{e}</div><div className="text-6xl font-black text-amber-600">{v}</div><div className="text-stone-500">{l}</div></div>)}
+   <div className="bg-white rounded-3xl px-6 py-4 shadow border border-amber-100 flex flex-col items-center justify-center gap-2"><QR text={joinUrl}/><div className="text-sm text-stone-500">掃碼加入發問</div></div>
+  </div>
+  <h2 className="text-2xl font-bold mb-6">☕ 今天茶水間大家都在聊…</h2>
+  <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-5 max-w-5xl mx-auto">
+   {bub.map((q,i)=><div key={q.id+"-"+pick.join()} className="pop bob bg-white rounded-[2rem] rounded-bl-md p-5 shadow border border-amber-100 text-left" style={{animationDelay:(i*.15)+"s",marginTop:(i%3)*14}}>
+    <span className={"text-xs px-2 py-0.5 rounded-full "+(TC[q.tag]||"")}>{q.tag}</span><p className="mt-2 text-lg leading-relaxed break-words">{q.text}</p></div>)}</div>
+ </div>);
+}
+
+function App(){
+ const [s,send,toast,askOk]=useRoom();
+ const [tab,setTab]=useState(()=>location.hash==="#board"?2:location.hash==="#ai"?1:0);
+ const T=["💬 同仁提問與投票區","✨ AI 統整 Top 5 揭曉頁","📺 大螢幕暖場看板"];
+ return(<div className="max-w-6xl mx-auto px-4 py-6">
+  <header className="text-center mb-5"><h1 className="text-3xl sm:text-4xl font-black text-amber-800">☕ 匿名茶水間</h1><p className="text-amber-700 tracking-widest">All You Can Ask</p>
+   {s.isHost&&<span className="inline-block mt-2 text-xs bg-rose-100 text-rose-700 rounded-full px-3 py-1">🎤 主持人模式</span>}</header>
+  {s.conn!=="live"&&<div className="mb-4 text-center text-sm bg-yellow-100 text-yellow-800 rounded-xl py-2">{s.conn==="down"?"連線中斷，自動重新連線中…":"連線茶水間中…（若伺服器剛喚醒，可能需要等待約一分鐘）"}</div>}
+  <nav className="flex justify-center gap-2 flex-wrap mb-6">{T.map((t,i)=><button key={i} onClick={()=>setTab(i)} className={"px-5 py-2 rounded-full font-bold border transition "+(tab===i?"bg-amber-600 text-white border-amber-600 shadow":"bg-white border-amber-200 hover:bg-amber-100")}>{t}</button>)}</nav>
+  {tab===0&&<Wall s={s} send={send} askOk={askOk}/>}
+  {tab===1&&<AI s={s} send={send}/>}
+  {tab===2&&<Board s={s}/>}
+  {toast&&<div className={"fixed bottom-6 left-1/2 -translate-x-1/2 px-5 py-2 rounded-full shadow-lg text-white text-sm z-50 "+(toast.kind==="err"?"bg-red-600":"bg-emerald-600")}>{toast.msg}</div>}
+ </div>);
+}
+ReactDOM.createRoot(document.getElementById("root")).render(<App/>);
+</script>
+</body>
+</html>

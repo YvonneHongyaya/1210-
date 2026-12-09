@@ -1,0 +1,11 @@
+services:
+  - type: web
+    name: anonymous-pantry
+    runtime: node
+    plan: free
+    buildCommand: npm install
+    startCommand: npm start
+    healthCheckPath: /healthz
+    envVars:
+      - key: HOST_KEY
+        sync: false   # 部署時會請你自己輸入（建議用英數字，例如 pantry2026host）
